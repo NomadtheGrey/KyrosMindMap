@@ -133,9 +133,12 @@ export function Toolbar({ mindmapTitle, mindmapDescription }: ToolbarProps = {})
         addNode(x, y, suggestion.text, selectedNode.id);
       });
       
+      const answeredBy = data.model && data.model !== (settings?.aiProvider || "openai/gpt-oss-120b")
+        ? ` (via ${data.model.split("/").pop()})`
+        : "";
       toast({
         title: "Ideas Generated",
-        description: `Added ${suggestions.length} new ideas connected to "${selectedNode.text}"`,
+        description: `Added ${suggestions.length} new ideas connected to "${selectedNode.text}"${answeredBy}`,
       });
     },
     onError: (error: Error) => {

@@ -1,5 +1,5 @@
 import type { AiSuggestRequest, AiSuggestion } from "../shared/schema";
-import { resolveModelId } from "./model-catalog";
+import { getModelRotationOrder } from "./model-catalog";
 
 interface GroqMessage {
   role: "system" | "user" | "assistant";
@@ -103,7 +103,9 @@ async function callGroq(
         throw new Error("AI request timed out. Please try again or select a faster model.");
       }
       if (response.status === 429) {
-        throw new Error("AI rate limit reached. Please wait a moment and try again.");
+        const error = new Error("AI rate limit reached. Please wait a moment and try again.");
+        (error as any).code = "RATE_LIMITED";
+        throw error;
       }
       if (response.status === 401) {
         throw new Error("AI authentication failed. Please contact the administrator.");
@@ -148,37 +150,47 @@ function parseAiResponse(content: string): AiSuggestion[] {
   }
 }
 
+function isRateLimitError(error: any): boolean {
+  return error?.code === "RATE_LIMITED";
+}
+
 export async function generateAiSuggestions(
   request: AiSuggestRequest,
   groqApiKey: string | undefined,
-): Promise<AiSuggestion[]> {
-  const { provider } = request;
-
+): Promise<{ suggestions: AiSuggestion[]; model: string }> {
   if (!groqApiKey) {
     throw new Error("AI suggestions are not configured. Please contact the administrator.");
   }
 
-  const modelId = await resolveModelId(provider, groqApiKey);
+  const modelIds = await getModelRotationOrder(request.provider, groqApiKey);
 
   const prompt = buildCreativePrompt(request);
   const messages: GroqMessage[] = [
     { role: "user", content: prompt },
   ];
 
-  let response: string;
+  for (const modelId of modelIds) {
+    try {
+      const response = await callGroq(groqApiKey, modelId, messages);
+      const suggestions = parseAiResponse(response);
 
-  try {
-    response = await callGroq(groqApiKey, modelId, messages);
-  } catch (error) {
-    console.error("AI API call failed:", error);
-    throw error;
+      if (suggestions.length === 0) {
+        throw new Error("AI returned no valid suggestions. Please try again.");
+      }
+
+      return { suggestions, model: modelId };
+    } catch (error: any) {
+      // Only a rate limit spills to the next model: the limit is per model,
+      // so another model still has room. Anything else (bad key, timeout,
+      // unparseable reply) is not fixed by switching models.
+      if (isRateLimitError(error)) {
+        console.warn(`Model ${modelId} rate-limited, trying next model`);
+        continue;
+      }
+      console.error("AI API call failed:", error);
+      throw error;
+    }
   }
 
-  const suggestions = parseAiResponse(response);
-
-  if (suggestions.length === 0) {
-    throw new Error("AI returned no valid suggestions. Please try again.");
-  }
-
-  return suggestions;
+  throw new Error("All AI models are at their daily limit right now. Please try again later.");
 }

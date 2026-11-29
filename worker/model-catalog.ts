@@ -195,6 +195,21 @@ export async function getDefaultModel(apiKey: string | undefined): Promise<AIMod
   return models.find((m) => m.isDefault) || models[0] || getFallbackModels()[0];
 }
 
+// Rotation order for auto-rotation: the preferred model first (or the live
+// default when nothing is picked / the pick is retired), then every other
+// live model in catalog order. Groq's free limits are per model, so
+// spilling across all three triples the daily room.
+export async function getModelRotationOrder(
+  preferredId: string | undefined,
+  apiKey: string | undefined,
+): Promise<string[]> {
+  const models = await getAvailableModels(apiKey);
+  const ids = models.map((m) => m.id);
+  if (ids.length === 0) return [getFallbackModels()[0].id];
+  const first = await resolveModelId(preferredId, apiKey);
+  return [first, ...ids.filter((id) => id !== first)];
+}
+
 export async function resolveModelId(requestedId: string | undefined, apiKey: string | undefined): Promise<string> {
   if (!requestedId) {
     const defaultModel = await getDefaultModel(apiKey);

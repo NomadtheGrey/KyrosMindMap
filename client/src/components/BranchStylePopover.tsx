@@ -32,7 +32,7 @@ interface BranchStylePopoverProps {
 
 const UNSET = "__unset__";
 
-// The 9 style dials, as shortcuts. They write straight into the node's
+// The 7 style dials, as shortcuts. They write straight into the node's
 // text as "Tag: value" segments — and if the user types those tags into
 // the node themselves, the dials read them back and show them. The node
 // text is the source of truth; this panel is just a friendlier way to
@@ -58,7 +58,7 @@ export function BranchStylePopover({
       <PopoverTrigger asChild>
         <Button
           size="icon"
-          variant="ghost"
+          variant="default"
           disabled={!node}
           className={triggerClassName}
           data-testid="button-branch-styles"

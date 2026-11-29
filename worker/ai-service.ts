@@ -58,6 +58,7 @@ Generate exactly ${suggestionCount} creative and relevant ideas that branch from
 Guidelines:
 - Each idea should be directly related to "${nodeText}" and fit the overall context
 - Be creative and think laterally - suggest unexpected but relevant connections
+- If the concept includes style notes (like "Unhinged: 3" or "Voice: Poet"), they describe HOW to write every idea — blend them all into each idea. Do not write one idea per note, and do not repeat the notes' wording. If a note says "Questions: Yes", phrase every idea as a question.
 - Ideas should be concise (2-6 words each)
 - Avoid generic suggestions like "Next steps" or "Key benefits" - be specific to the topic
 - Don't repeat ideas that already exist in the mind map

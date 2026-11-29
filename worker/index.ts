@@ -215,8 +215,8 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
       return json({ error: "Invalid request", details: parsed.error.flatten() }, 400);
     }
     try {
-      const suggestions = await generateAiSuggestions(parsed.data, env.GROQ_API_KEY);
-      return json({ suggestions });
+      const { suggestions, model } = await generateAiSuggestions(parsed.data, env.GROQ_API_KEY);
+      return json({ suggestions, model });
     } catch (aiError: any) {
       console.error("AI generation failed:", aiError);
       return json({ error: aiError.message || "AI generation failed." }, 400);

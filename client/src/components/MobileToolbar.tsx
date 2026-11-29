@@ -128,9 +128,12 @@ export function MobileToolbar({ mindmapTitle, mindmapDescription }: MobileToolba
         addNode(x, y, suggestion.text, selectedNode.id);
       });
       
+      const answeredBy = data.model && data.model !== (settings?.aiProvider || "openai/gpt-oss-120b")
+        ? ` (via ${data.model.split("/").pop()})`
+        : "";
       toast({
         title: "Ideas Generated",
-        description: `Added ${suggestions.length} new ideas`,
+        description: `Added ${suggestions.length} new ideas${answeredBy}`,
       });
     },
     onError: (error: Error) => {

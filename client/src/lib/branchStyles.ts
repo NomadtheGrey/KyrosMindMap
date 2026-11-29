@@ -7,7 +7,7 @@
 
 export type BranchStyleValues = {
   unhinged?: number; // 0-11
-  purpose?: string; // Business | Creative Exploration | Daydreaming | Total ADHD Mode
+  purpose?: string; // Business | Creative Exploration | Daydreaming | Scatter Mode
   scale?: string; // Big picture | Concrete
   voice?: string; // Expert | Child | Alien | Poet | Engineer
   questions?: boolean;
@@ -28,13 +28,21 @@ export interface BranchDial {
 
 export const BRANCH_DIALS: BranchDial[] = [
   { key: "unhinged", tag: "Unhinged", label: "Unhinged level", kind: "slider", min: 0, max: 11, hint: "0 is plain and literal, 11 is completely surreal" },
-  { key: "purpose", tag: "Purpose", label: "Purpose", kind: "select", options: ["Business", "Creative Exploration", "Daydreaming", "Total ADHD Mode"], hint: "What the branches are for" },
+  { key: "purpose", tag: "Purpose", label: "Purpose", kind: "select", options: ["Business", "Creative Exploration", "Daydreaming", "Scatter Mode"], hint: "What the branches are for" },
   { key: "scale", tag: "Scale", label: "Scale", kind: "select", options: ["Big picture", "Concrete"], hint: "High-level ideas or concrete specifics" },
   { key: "voice", tag: "Voice", label: "Voice", kind: "select", options: ["Expert", "Child", "Alien", "Poet", "Engineer"], hint: "Who is answering" },
   { key: "questions", tag: "Questions", label: "Ask as questions", kind: "toggle", hint: "Branches phrased as questions" },
   { key: "devilsAdvocate", tag: "Devil's advocate", label: "Devil's advocate", kind: "toggle", hint: "Mix in opposites and downsides" },
   { key: "domain", tag: "Domain", label: "Domain", kind: "select", options: ["Science", "Business", "Art", "Everyday life"], hint: "Keep the branches in one field" },
 ];
+
+// Renamed values: the old label still parses (so a node tagged before the
+// rename shows the right dial), but writes always use the new label.
+// "Total ADHD Mode" read as a topic, not a mode — live-tested 2026-11-29,
+// renamed to "Scatter Mode" on Adam's pick.
+const LEGACY_VALUE_ALIASES: Record<string, Record<string, string>> = {
+  purpose: { "total adhd mode": "Scatter Mode" },
+};
 
 // Tags from dials that were cut (Parallelism, Detail — live-tested
 // 2026-11-29 and found not to steer the model). No longer offered, but
@@ -69,6 +77,10 @@ export function parseStyleTags(text: string): BranchStyleValues {
       } else {
         const opt = dial.options?.find((o) => o.toLowerCase() === raw.toLowerCase());
         if (opt) out[dial.key] = opt;
+        else {
+          const alias = LEGACY_VALUE_ALIASES[dial.key]?.[raw.toLowerCase()];
+          if (alias) out[dial.key] = alias;
+        }
       }
       break;
     }

@@ -150,4 +150,6 @@ export interface AiSuggestion {
 
 export interface AiSuggestResponse {
   suggestions: AiSuggestion[];
+  // Which model answered — set when the server auto-rotated or fell back.
+  model?: string;
 }

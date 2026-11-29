@@ -1,3 +1,5 @@
+> MOVED 2026-11-29: this app no longer runs on Replit. It is a Cloudflare Worker + R2 now (see HOSTING.md). The notes below describe the old Replit setup and are kept as history.
+
 # MindMap - Visual Thinking Canvas
 
 ## Overview

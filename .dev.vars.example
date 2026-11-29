@@ -1,0 +1,5 @@
+# Local dev secrets for `wrangler dev`.
+# Copy this file to `.dev.vars` and fill it in. Never commit `.dev.vars`.
+# GROQ_API_KEY is the only secret the Worker needs. Use the ROTATED key —
+# the one from the Replit export was baked into the project in plain text.
+GROQ_API_KEY=

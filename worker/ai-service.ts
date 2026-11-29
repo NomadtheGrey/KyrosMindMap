@@ -1,4 +1,4 @@
-import type { AiSuggestRequest, AiSuggestion } from "@shared/schema";
+import type { AiSuggestRequest, AiSuggestion } from "../shared/schema";
 import { resolveModelId } from "./model-catalog";
 
 interface GroqMessage {
@@ -149,16 +149,16 @@ function parseAiResponse(content: string): AiSuggestion[] {
 }
 
 export async function generateAiSuggestions(
-  request: AiSuggestRequest
+  request: AiSuggestRequest,
+  groqApiKey: string | undefined,
 ): Promise<AiSuggestion[]> {
   const { provider } = request;
 
-  const groqApiKey = process.env.GROQ_API_KEY;
   if (!groqApiKey) {
     throw new Error("AI suggestions are not configured. Please contact the administrator.");
   }
 
-  const modelId = await resolveModelId(provider);
+  const modelId = await resolveModelId(provider, groqApiKey);
 
   const prompt = buildCreativePrompt(request);
   const messages: GroqMessage[] = [

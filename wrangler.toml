@@ -1,0 +1,18 @@
+# KyrosMindMap on Cloudflare Workers + R2
+#
+# The Express server and Postgres are gone (2026-11-29 conversion). The
+# Worker in worker/index.ts answers /api/* and the built client is served
+# as static assets. All data is JSON objects in the R2 bucket below.
+
+name = "kyrosmindmap"
+main = "worker/index.ts"
+compatibility_date = "2026-11-29"
+
+[assets]
+directory = "./dist/public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[r2_buckets]]
+binding = "KYROS_DATA"
+bucket_name = "kyrosmindmap-data"

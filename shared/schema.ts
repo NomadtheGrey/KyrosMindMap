@@ -1,10 +1,8 @@
-import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, jsonb, timestamp } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-// Re-export auth models (required for Replit Auth)
-export * from "./models/auth";
+// Storage is Cloudflare R2 JSON objects now (see worker/store.ts for the
+// key layout). This file holds only plain types + Zod validation — no ORM,
+// no Postgres. The R2 object for a mind map IS its Mindmap record below.
 
 // Node shape types
 export type NodeShape = "rectangle" | "rounded" | "ellipse" | "diamond";
@@ -58,35 +56,41 @@ export interface HistoryEntry {
   connections: Connection[];
 }
 
-// Mind maps table - stores each user's mind maps
-export const mindmaps = pgTable("mindmaps", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull(),
-  name: text("name").notNull(),
-  description: text("description").default(""),
-  data: jsonb("data").$type<MindMapState>().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+// A user. Login is username-only by design (no password): find-or-create
+// by username, then a session token in R2.
+export interface User {
+  id: string;
+  username: string;
+  firstName?: string | null;
+  lastName?: string | null;
+}
 
-// AI Provider type - now accepts any string for dynamic model support
-export type AiProvider = string;
+// A login session, stored as one R2 object per token.
+export interface Session {
+  userId: string;
+  username: string;
+  expiresAt: string; // ISO date
+}
 
-// User settings table - stores AI preferences
-export const userSettings = pgTable("user_settings", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull().unique(),
-  aiProvider: varchar("ai_provider").$type<AiProvider>().default("llama-3.1-8b-instant"),
-  aiEnabled: varchar("ai_enabled").default("true"),
-  suggestionCount: varchar("suggestion_count").default("5"),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+// A mind map record — stored whole as one R2 JSON object.
+export interface Mindmap {
+  id: string;
+  userId: string;
+  name: string;
+  description: string;
+  data: MindMapState;
+  createdAt: string; // ISO date
+  updatedAt: string; // ISO date
+}
 
-export const insertMindmapSchema = createInsertSchema(mindmaps).omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-});
+// User settings — one R2 JSON object per user.
+export interface UserSettings {
+  userId: string;
+  aiProvider: string;
+  aiEnabled: string; // "true" | "false"
+  suggestionCount: string;
+  updatedAt: string; // ISO date
+}
 
 export const updateMindmapSchema = z.object({
   name: z.string().optional(),
@@ -97,22 +101,13 @@ export const updateMindmapSchema = z.object({
   }).optional(),
 });
 
-export type InsertMindmap = z.infer<typeof insertMindmapSchema>;
-export type Mindmap = typeof mindmaps.$inferSelect;
-
-export const insertUserSettingsSchema = createInsertSchema(userSettings).omit({
-  id: true,
-  updatedAt: true,
-});
-
 export const updateUserSettingsSchema = z.object({
   aiProvider: z.string().optional(),
   aiEnabled: z.enum(["true", "false"]).optional(),
   suggestionCount: z.string().optional(),
 });
 
-export type InsertUserSettings = z.infer<typeof insertUserSettingsSchema>;
-export type UserSettings = typeof userSettings.$inferSelect;
+export type UpdateUserSettings = z.infer<typeof updateUserSettingsSchema>;
 
 export const nodeColors = [
   "#3B82F6",
@@ -124,6 +119,9 @@ export const nodeColors = [
   "#06B6D4",
   "#84CC16",
 ];
+
+// AI Provider type - now accepts any string for dynamic model support
+export type AiProvider = string;
 
 export const aiSuggestRequestSchema = z.object({
   nodeId: z.string(),

@@ -108,8 +108,7 @@ function formatModelName(id: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-async function fetchModelsFromGroq(): Promise<AIModel[]> {
-  const apiKey = process.env.GROQ_API_KEY;
+async function fetchModelsFromGroq(apiKey: string | undefined): Promise<AIModel[]> {
   if (!apiKey) {
     console.warn("GROQ_API_KEY not set, using fallback models");
     return getFallbackModels();
@@ -177,12 +176,12 @@ function getFallbackModels(): AIModel[] {
   ];
 }
 
-export async function getAvailableModels(): Promise<AIModel[]> {
+export async function getAvailableModels(apiKey: string | undefined): Promise<AIModel[]> {
   if (modelCache && Date.now() - modelCache.timestamp < CACHE_TTL_MS) {
     return modelCache.models;
   }
 
-  const models = await fetchModelsFromGroq();
+  const models = await fetchModelsFromGroq(apiKey);
   
   modelCache = {
     models,
@@ -192,18 +191,18 @@ export async function getAvailableModels(): Promise<AIModel[]> {
   return models;
 }
 
-export async function getDefaultModel(): Promise<AIModel> {
-  const models = await getAvailableModels();
+export async function getDefaultModel(apiKey: string | undefined): Promise<AIModel> {
+  const models = await getAvailableModels(apiKey);
   return models.find((m) => m.isDefault) || models[0] || getFallbackModels()[0];
 }
 
-export async function resolveModelId(requestedId: string | undefined): Promise<string> {
+export async function resolveModelId(requestedId: string | undefined, apiKey: string | undefined): Promise<string> {
   if (!requestedId) {
-    const defaultModel = await getDefaultModel();
+    const defaultModel = await getDefaultModel(apiKey);
     return defaultModel.id;
   }
 
-  const models = await getAvailableModels();
+  const models = await getAvailableModels(apiKey);
   const found = models.find((m) => m.id === requestedId);
   
   if (found) {

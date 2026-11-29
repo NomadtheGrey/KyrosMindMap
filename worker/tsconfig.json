@@ -1,0 +1,1 @@
+{"compilerOptions":{"lib":["esnext"],"tsBuildInfoFile":"../node_modules/typescript/worker.tsbuildinfo","types":["@cloudflare/workers-types"]},"extends":"../tsconfig.json","include":[".","../shared/**/*"]}

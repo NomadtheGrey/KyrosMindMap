@@ -1,54 +1,59 @@
-# KyrosMindMap hosting notes
+# KyrosMindMap hosting — Cloudflare Workers + R2
 
-App needs three env vars (see `.env.example`): `DATABASE_URL`
-(Postgres), `GROQ_API_KEY`, `SESSION_SECRET`. `npm run build`
-produces `dist/`; `npm start` serves it on `$PORT`. No Replit
-account needed — the Replit Vite plugins only load when `REPL_ID`
-is set, and the Replit Auth OIDC code is unwired.
+The Express server and Postgres are gone (conversion 2026-11-29). The
+Worker in `worker/index.ts` answers `/api/*` and the built client is
+served as static assets from `dist/public`. All data is JSON objects
+in one R2 bucket — no database, no server to keep awake.
 
-## Options (checked Nov 2026 — prices change, verify before paying)
+## What it costs
+$0 at this scale. R2 free tier: 10 GB storage, 1M writes, 10M reads
+a month, egress free. Workers free: 100k requests a day. Note:
+enabling R2 on the Cloudflare account asks for a payment method on
+file, even though usage stays inside the free tier.
 
-### $0 — Render free web service + Neon free Postgres
-- Render free web: 750 hrs/mo, sleeps after 15 min idle (~1 min
-  cold start). Render's own free Postgres expires after 30 days,
-  so use Neon for the database instead.
-- Neon free Postgres: $0, no card needed, 1 GB storage, 100
-  compute-hours/project/month, scales to zero after 5 idle min
-  and wakes in under a second. A mind-map app fits easily.
-- Downside: first load after idle is slow.
+## The one secret
+`GROQ_API_KEY` — set it with `wrangler secret put GROQ_API_KEY` or in
+the dashboard (Workers & Pages > kyrosmindmap > Settings > Variables).
+Use the ROTATED key: the one from the Replit export sat in plain text
+in the project files. There is no `DATABASE_URL` and no
+`SESSION_SECRET` anymore.
 
-### ~$4/mo — Fly.io app + Neon free Postgres (recommended if paying)
-- Fly.io: ~$3.69/mo for a 512 MB machine that never sleeps.
-  Needs a Dockerfile or buildpack; `fly launch` from the repo.
-  Do NOT buy Fly's managed Postgres ($38/mo) — Neon covers it.
-- Same free Neon database as above.
+## Data layout (R2 bucket `kyrosmindmap-data`)
+- `users/by-name/<username>.json` — user record (login is
+  username-only by design, find-or-create)
+- `sessions/<token>.json` — login session, 7-day expiry
+- `users/<userId>/settings.json` — AI provider / suggestion count
+- `users/<userId>/maps/<id>.json` — one whole mind map per file
+- `ratelimit/<userId>/<name>.json` — ai-suggest 20/hr, models 60/hr
 
-### ~$5/mo — Railway Hobby + Neon free Postgres (simplest)
-- Railway Hobby: $5/mo including $5 of usage; git-push deploy,
-  Postgres available in-project, but Neon free is still the
-  cheaper database. Easiest dashboard of the three.
-- Note: Railway disclosed an Oct 2026 incident in which stored
-  environment variables may have been accessed — rotate the
-  Groq key / session secret if they were ever stored there.
+Each map is one whole JSON file, so a save is one PUT of the complete
+map. A PUT is all-or-nothing per file: a failed save leaves the
+previous good file untouched, and a save can never leave a
+half-written map. The one thing R2 does NOT do is atomic
+read-modify-write — two saves racing (same map open in two tabs)
+end with the last one winning. One person, one tab: a non-issue.
 
-### Paid Render, all-in
-- Render web $7/mo + Render Postgres ~$6/mo (+ $25/mo Pro
-  workspace fee on newer plans — check before choosing).
-  Simplest single-vendor paid option, priciest of these.
+## Local dev
+1. `npm install`
+2. Copy `.dev.vars.example` to `.dev.vars` and put the Groq key in it
+   (leave it empty and AI endpoints answer "not configured").
+3. `npm run dev` — `wrangler dev` on http://localhost:8787 with a
+   local simulated R2 bucket (state in `.wrangler/`, gitignored).
+4. `npm run check` (tsc), `npm run build` (Vite client only).
 
-## Not a fit
-- Cloudflare Workers: this is a long-running Express server with
-  a Postgres pool and cookie sessions, not a serverless function.
-  A cheap VPS (Hetzner/DigitalOcean ~$4–6/mo) would work but
-  means owning OS updates and Postgres yourself.
-- Vercel Hobby: serverless functions, wrong shape for this app.
+## Deploy
+1. Create the R2 bucket once (dashboard or
+   `wrangler r2 bucket create kyrosmindmap-data`).
+2. Set the `GROQ_API_KEY` secret.
+3. `npm run deploy` — or connect the repo to Workers Builds
+   (git deploy): build command `npm run build`, deploy command
+   `npx wrangler deploy`. The wrangler.toml in the repo carries the
+   R2 binding and the assets directory; nothing else to configure.
+4. Open the site, log in with a username, create a map, hit the
+   sparkle button — AI suggestions need the key set.
 
-## Deploy steps (any PaaS above)
-1. Push this folder to a private GitHub repo (Adam's word first).
-2. Create the Neon Postgres project, copy its `DATABASE_URL`.
-3. Set the three env vars in the host dashboard.
-4. Deploy; then run the migration once:
-   `DATABASE_URL=... npx drizzle-kit push`
-   (or `npm run db:push` with `DATABASE_URL` set).
-5. Open the site, log in with a username, create a map, hit the
-   sparkle button — AI suggestions need `GROQ_API_KEY` set.
+## Old options (superseded 2026-11-29)
+Render + Neon, Fly.io + Neon, Railway + Neon were priced and
+written up here before Adam chose Cloudflare + JSON files instead.
+They are no longer the plan; the Express/Postgres code they assumed
+has been removed from the repo.

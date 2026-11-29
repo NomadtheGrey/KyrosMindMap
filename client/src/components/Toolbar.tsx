@@ -296,7 +296,7 @@ export function Toolbar({ mindmapTitle, mindmapDescription }: ToolbarProps = {})
           <TooltipTrigger asChild>
             <Button
               size="icon"
-              variant="ghost"
+              variant="default"
               onClick={handleAiSuggest}
               disabled={!selectedNodeId || aiMutation.isPending}
               data-testid="button-ai-suggest"
@@ -304,7 +304,7 @@ export function Toolbar({ mindmapTitle, mindmapDescription }: ToolbarProps = {})
               {aiMutation.isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Sparkles className="h-4 w-4" />
+                <Sparkles className="h-4 w-4 animate-twinkle motion-reduce:animate-none" />
               )}
             </Button>
           </TooltipTrigger>

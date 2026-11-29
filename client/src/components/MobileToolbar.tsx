@@ -261,7 +261,7 @@ export function MobileToolbar({ mindmapTitle, mindmapDescription }: MobileToolba
         
         <Button
           size="icon"
-          variant="ghost"
+          variant="default"
           onClick={handleAiSuggest}
           disabled={!selectedNodeId || aiMutation.isPending}
           className="h-11 w-11"
@@ -270,7 +270,7 @@ export function MobileToolbar({ mindmapTitle, mindmapDescription }: MobileToolba
           {aiMutation.isPending ? (
             <Loader2 className="h-5 w-5 animate-spin" />
           ) : (
-            <Sparkles className="h-5 w-5" />
+            <Sparkles className="h-5 w-5 animate-twinkle motion-reduce:animate-none" />
           )}
         </Button>
 

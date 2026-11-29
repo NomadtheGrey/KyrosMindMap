@@ -1,16 +1,19 @@
-// KyrosMindMap on Cloudflare Workers + R2.
+// KyrosMindMap on Cloudflare Workers + Durable Objects.
 //
-// The Express + Postgres server is gone. This Worker answers the same
-// /api/* routes the client already calls, with the same response shapes,
-// but every record is a JSON object in the R2 bucket (see store.ts).
-// The built client is served as static assets (wrangler.toml [assets]);
-// anything that is not /api/* falls through to the asset binding, which
-// serves index.html for the SPA routes.
+// The Express + Postgres server is gone, and so is the R2 plan (R2
+// activation asks for a payment method on file, which Adam declined).
+// This Worker answers the same /api/* routes the client already calls,
+// with the same response shapes. State lives in Durable Objects — one
+// KyrosStore class (see store-do.ts), one instance per user plus one
+// shared "directory" instance for users and sessions. The built client
+// is served as static assets (wrangler.toml [assets]); anything that
+// is not /api/* falls through to the asset binding, which serves
+// index.html for the SPA routes.
 //
-// Login is username-only by design (no password): find-or-create the user,
-// mint a random session token, store it as an R2 object, hand it back as
-// an HttpOnly cookie. No SESSION_SECRET needed — sessions are opaque
-// random tokens verified against R2, not signed cookies.
+// Login is username-only by design (no password): find-or-create the
+// user, mint a random session token, hand it back as an HttpOnly
+// cookie. No SESSION_SECRET needed — sessions are opaque random tokens
+// verified against the directory object, not signed cookies.
 // The only secret is GROQ_API_KEY (Worker secret, set in the dashboard
 // or with `wrangler secret put`).
 
@@ -18,28 +21,16 @@ import {
   aiSuggestRequestSchema,
   updateMindmapSchema,
   updateUserSettingsSchema,
-  type Mindmap,
   type Session,
-  type User,
-  type UserSettings,
 } from "../shared/schema";
 import { generateAiSuggestions } from "./ai-service";
 import { getAvailableModels, getDefaultModel } from "./model-catalog";
-import {
-  checkRateLimit,
-  deleteKey,
-  getJSON,
-  mapKey,
-  mapPrefix,
-  putJSON,
-  sessionKey,
-  settingsKey,
-  userByNameKey,
-} from "./store";
 import { z } from "zod";
 
+export { KyrosStore } from "./store-do";
+
 interface Env {
-  KYROS_DATA: R2Bucket;
+  KYROS_STORE: DurableObjectNamespace;
   ASSETS: Fetcher;
   GROQ_API_KEY?: string;
 }
@@ -82,22 +73,65 @@ function clearSessionCookie(request: Request): string {
   return sessionCookie("", request, 0);
 }
 
+// ---- Durable Object plumbing ----
+
+function directoryStub(env: Env): DurableObjectStub {
+  return env.KYROS_STORE.get(env.KYROS_STORE.idFromName("directory"));
+}
+
+function userStub(env: Env, userId: string): DurableObjectStub {
+  return env.KYROS_STORE.get(env.KYROS_STORE.idFromName(userId));
+}
+
+async function doCall(
+  stub: DurableObjectStub,
+  path: string,
+  init?: RequestInit,
+): Promise<Response> {
+  return stub.fetch(new Request(`http://do${path}`, init));
+}
+
+async function doJson(
+  stub: DurableObjectStub,
+  path: string,
+  method: string,
+  body?: unknown,
+): Promise<Response> {
+  return doCall(stub, path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+}
+
 async function readSession(env: Env, request: Request): Promise<Session | null> {
   const token = parseCookies(request)[SESSION_COOKIE];
   if (!token) return null;
-  const session = await getJSON<Session>(env.KYROS_DATA, sessionKey(token));
-  if (!session) return null;
-  if (Date.now() > Date.parse(session.expiresAt)) {
-    await deleteKey(env.KYROS_DATA, sessionKey(token));
-    return null;
-  }
-  return session;
+  const res = await doCall(directoryStub(env), `/directory/session?token=${encodeURIComponent(token)}`);
+  if (res.status !== 200) return null;
+  return (await res.json()) as Session;
 }
 
 async function requireAuth(env: Env, request: Request): Promise<Session | Response> {
   const session = await readSession(env, request);
   if (!session) return json({ message: "Unauthorized" }, 401);
   return session;
+}
+
+async function checkRateLimit(
+  env: Env,
+  userId: string,
+  name: string,
+  max: number,
+): Promise<boolean> {
+  const res = await doJson(userStub(env, userId), "/user/ratelimit", "POST", {
+    name,
+    max,
+    windowMs: HOUR_MS,
+  });
+  if (!res.ok) return false;
+  const data = (await res.json()) as { allowed: boolean };
+  return data.allowed;
 }
 
 async function readBody(request: Request): Promise<any> {
@@ -108,52 +142,39 @@ async function readBody(request: Request): Promise<any> {
   }
 }
 
-function defaultSettings(userId: string): UserSettings {
-  return {
-    userId,
-    aiProvider: "llama-3.1-8b-instant",
-    aiEnabled: "true",
-    suggestionCount: "5",
-    updatedAt: new Date().toISOString(),
-  };
-}
-
 async function handleApi(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method;
-  const bucket = env.KYROS_DATA;
 
-  // Username-only login (find-or-create)
+  // Username-only login (find-or-create, via the directory object)
   if (path === "/api/login" && method === "POST") {
     const parsed = loginSchema.safeParse(await readBody(request));
     if (!parsed.success) {
       return json({ error: "Invalid username", details: parsed.error.flatten() }, 400);
     }
-    const { username } = parsed.data;
-    let user = await getJSON<User>(bucket, userByNameKey(username));
-    if (!user) {
-      user = { id: crypto.randomUUID(), username, firstName: null, lastName: null };
-      await putJSON(bucket, userByNameKey(username), user);
-    }
-    const token = crypto.randomUUID();
-    const session: Session = {
-      userId: user.id,
-      username: user.username,
-      expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
+    const res = await doJson(directoryStub(env), "/directory/login", "POST", {
+      username: parsed.data.username,
+    });
+    if (!res.ok) return json({ error: "Login failed" }, 500);
+    const data = (await res.json()) as {
+      id: string;
+      username: string;
+      firstName: string | null;
+      lastName: string | null;
+      token: string;
     };
-    await putJSON(bucket, sessionKey(token), session);
     return json(
-      { id: user.id, username: user.username, firstName: user.firstName, lastName: user.lastName },
+      { id: data.id, username: data.username, firstName: data.firstName, lastName: data.lastName },
       200,
-      { "Set-Cookie": sessionCookie(token, request, SESSION_TTL_MS / 1000) },
+      { "Set-Cookie": sessionCookie(data.token, request, SESSION_TTL_MS / 1000) },
     );
   }
 
   // Logout
   if (path === "/api/logout" && method === "POST") {
     const token = parseCookies(request)[SESSION_COOKIE];
-    if (token) await deleteKey(bucket, sessionKey(token));
+    if (token) await doJson(directoryStub(env), "/directory/logout", "POST", { token });
     return json({ success: true }, 200, { "Set-Cookie": clearSessionCookie(request) });
   }
 
@@ -169,7 +190,7 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
   if (path === "/api/models" && method === "GET") {
     const auth = await requireAuth(env, request);
     if (auth instanceof Response) return auth;
-    if (!(await checkRateLimit(bucket, auth.userId, "models", 60, HOUR_MS))) {
+    if (!(await checkRateLimit(env, auth.userId, "models", 60))) {
       return json({ error: "Too many model-list requests. Please wait a while and try again." }, 429);
     }
     try {
@@ -186,7 +207,7 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
   if (path === "/api/ai-suggest" && method === "POST") {
     const auth = await requireAuth(env, request);
     if (auth instanceof Response) return auth;
-    if (!(await checkRateLimit(bucket, auth.userId, "ai-suggest", 20, HOUR_MS))) {
+    if (!(await checkRateLimit(env, auth.userId, "ai-suggest", 20))) {
       return json({ error: "Too many AI suggestions. Please wait a while and try again." }, 429);
     }
     const parsed = aiSuggestRequestSchema.safeParse(await readBody(request));
@@ -202,16 +223,11 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
     }
   }
 
-  // Get user settings (creates defaults on first read)
+  // Get user settings (the object creates defaults on first read)
   if (path === "/api/settings" && method === "GET") {
     const auth = await requireAuth(env, request);
     if (auth instanceof Response) return auth;
-    let settings = await getJSON<UserSettings>(bucket, settingsKey(auth.userId));
-    if (!settings) {
-      settings = defaultSettings(auth.userId);
-      await putJSON(bucket, settingsKey(auth.userId), settings);
-    }
-    return json(settings);
+    return doCall(userStub(env, auth.userId), `/user/settings?userId=${encodeURIComponent(auth.userId)}`);
   }
 
   // Update user settings
@@ -222,28 +238,19 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
     if (!parsed.success) {
       return json({ error: "Invalid settings", details: parsed.error.flatten() }, 400);
     }
-    const existing = (await getJSON<UserSettings>(bucket, settingsKey(auth.userId))) ?? defaultSettings(auth.userId);
-    const settings: UserSettings = {
-      ...existing,
-      ...parsed.data,
-      updatedAt: new Date().toISOString(),
-    };
-    await putJSON(bucket, settingsKey(auth.userId), settings);
-    return json(settings);
+    return doJson(
+      userStub(env, auth.userId),
+      `/user/settings?userId=${encodeURIComponent(auth.userId)}`,
+      "PATCH",
+      parsed.data,
+    );
   }
 
   // List all mind maps for the current user
   if (path === "/api/mindmaps" && method === "GET") {
     const auth = await requireAuth(env, request);
     if (auth instanceof Response) return auth;
-    const listed = await bucket.list({ prefix: mapPrefix(auth.userId) });
-    const maps: Mindmap[] = [];
-    for (const obj of listed.objects) {
-      const map = await getJSON<Mindmap>(bucket, obj.key);
-      if (map) maps.push(map);
-    }
-    maps.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-    return json(maps);
+    return doCall(userStub(env, auth.userId), "/user/maps");
   }
 
   // Create a new mind map
@@ -254,18 +261,12 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
     if (!body?.name || !body?.data) {
       return json({ error: "Name and data are required" }, 400);
     }
-    const now = new Date().toISOString();
-    const map: Mindmap = {
-      id: crypto.randomUUID(),
-      userId: auth.userId,
-      name: body.name,
-      description: body.description ?? "",
-      data: body.data,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await putJSON(bucket, mapKey(auth.userId, map.id), map);
-    return json(map, 201);
+    return doJson(
+      userStub(env, auth.userId),
+      `/user/maps?userId=${encodeURIComponent(auth.userId)}`,
+      "POST",
+      { name: body.name, description: body.description, data: body.data },
+    );
   }
 
   // Single-map routes: /api/mindmaps/:id
@@ -276,34 +277,21 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
     if (auth instanceof Response) return auth;
 
     if (method === "GET") {
-      const map = await getJSON<Mindmap>(bucket, mapKey(auth.userId, mapId));
-      if (!map) return json({ error: "Mind map not found" }, 404);
-      return json(map);
+      return doCall(userStub(env, auth.userId), `/user/maps/${encodeURIComponent(mapId)}`);
     }
 
     if (method === "PATCH") {
-      const existing = await getJSON<Mindmap>(bucket, mapKey(auth.userId, mapId));
-      if (!existing) return json({ error: "Mind map not found" }, 404);
       const parsed = updateMindmapSchema.safeParse(await readBody(request));
       if (!parsed.success) {
         return json({ error: "Invalid request", details: parsed.error.flatten() }, 400);
       }
-      const updated: Mindmap = {
-        ...existing,
-        ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
-        ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
-        ...(parsed.data.data !== undefined ? { data: parsed.data.data } : {}),
-        updatedAt: new Date().toISOString(),
-      };
-      await putJSON(bucket, mapKey(auth.userId, mapId), updated);
-      return json(updated);
+      return doJson(userStub(env, auth.userId), `/user/maps/${encodeURIComponent(mapId)}`, "PATCH", parsed.data);
     }
 
     if (method === "DELETE") {
-      const existing = await getJSON<Mindmap>(bucket, mapKey(auth.userId, mapId));
-      if (!existing) return json({ error: "Mind map not found" }, 404);
-      await deleteKey(bucket, mapKey(auth.userId, mapId));
-      return new Response(null, { status: 204 });
+      return doCall(userStub(env, auth.userId), `/user/maps/${encodeURIComponent(mapId)}`, {
+        method: "DELETE",
+      });
     }
   }
 

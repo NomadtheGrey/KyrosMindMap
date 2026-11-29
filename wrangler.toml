@@ -1,8 +1,9 @@
-# KyrosMindMap on Cloudflare Workers + R2
+# KyrosMindMap on Cloudflare Workers + Durable Objects
 #
-# The Express server and Postgres are gone (2026-11-29 conversion). The
-# Worker in worker/index.ts answers /api/* and the built client is served
-# as static assets. All data is JSON objects in the R2 bucket below.
+# R2 was the first plan, dropped 2026-11-29: activating R2 asks for a
+# payment method on file. Durable Objects need no card. The Worker in
+# worker/index.ts answers /api/* and the built client is served as
+# static assets. State lives in KyrosStore objects (see worker/store-do.ts).
 
 name = "kyrosmindmap"
 main = "worker/index.ts"
@@ -13,6 +14,10 @@ directory = "./dist/public"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
 
-[[r2_buckets]]
-binding = "KYROS_DATA"
-bucket_name = "kyrosmindmap-data"
+[[durable_objects.bindings]]
+name = "KYROS_STORE"
+class_name = "KyrosStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["KyrosStore"]

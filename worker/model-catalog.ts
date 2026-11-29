@@ -70,7 +70,6 @@ const MODEL_DISPLAY_NAMES: Record<string, { name: string; description: string; i
 };
 
 const DEFAULT_MODEL_ID = "llama-3.1-8b-instant";
-const FALLBACK_MODEL_ID = "llama-3.1-8b-instant";
 
 let modelCache: ModelCache | null = null;
 
@@ -204,13 +203,18 @@ export async function resolveModelId(requestedId: string | undefined, apiKey: st
 
   const models = await getAvailableModels(apiKey);
   const found = models.find((m) => m.id === requestedId);
-  
+
   if (found) {
     return found.id;
   }
 
-  console.warn(`Model ${requestedId} not available, falling back to ${FALLBACK_MODEL_ID}`);
-  return FALLBACK_MODEL_ID;
+  // The stored model is gone — Groq retires models, and the old default
+  // (llama-3.1-8b-instant) has already vanished from the live catalog.
+  // Fall back to whatever is live now, never to a hardcoded id that may
+  // itself be retired (the old fallback pointed at the same dead model).
+  const defaultModel = await getDefaultModel(apiKey);
+  console.warn(`Model ${requestedId} not available, falling back to ${defaultModel.id}`);
+  return defaultModel.id;
 }
 
 export function clearModelCache(): void {

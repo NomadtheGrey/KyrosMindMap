@@ -40,6 +40,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { AiSuggestResponse, UserSettings } from "@shared/schema";
 import { HelpOverlay, useHelpOverlay } from "./HelpOverlay";
+import { BranchStylePopover } from "./BranchStylePopover";
 import { useLocation } from "wouter";
 
 interface ToolbarProps {
@@ -83,7 +84,7 @@ export function Toolbar({ mindmapTitle, mindmapDescription }: ToolbarProps = {})
   
   const aiMutation = useMutation({
     mutationFn: async (nodeData: { nodeId: string; nodeText: string }) => {
-      const provider = (settings?.aiProvider || "groq-llama-70b") as AiProvider;
+      const provider = settings?.aiProvider || undefined;
       const suggestionCount = parseInt(settings?.suggestionCount || "5", 10);
 
       const connectedNodes = connections
@@ -295,7 +296,7 @@ export function Toolbar({ mindmapTitle, mindmapDescription }: ToolbarProps = {})
           <TooltipTrigger asChild>
             <Button
               size="icon"
-              variant="ghost"
+              variant="default"
               onClick={handleAiSuggest}
               disabled={!selectedNodeId || aiMutation.isPending}
               data-testid="button-ai-suggest"
@@ -303,12 +304,21 @@ export function Toolbar({ mindmapTitle, mindmapDescription }: ToolbarProps = {})
               {aiMutation.isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Sparkles className="h-4 w-4" />
+                <Sparkles className="h-4 w-4 animate-twinkle motion-reduce:animate-none" />
               )}
             </Button>
           </TooltipTrigger>
           <TooltipContent>AI Suggest Ideas</TooltipContent>
         </Tooltip>
+
+        <BranchStylePopover
+          node={selectedNode}
+          onUpdateNodeText={(text, skipHistory) =>
+            selectedNode && updateNode(selectedNode.id, { text }, skipHistory)
+          }
+          onBranch={handleAiSuggest}
+          branchPending={aiMutation.isPending}
+        />
       </div>
       
       <div className="w-px h-6 bg-border mx-1" />

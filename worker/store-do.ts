@@ -29,7 +29,11 @@ function json(data: unknown, status = 200): Response {
 function defaultSettings(userId: string): UserSettings {
   return {
     userId,
-    aiProvider: "llama-3.1-8b-instant",
+    // No model pinned: an empty preference lets the server resolve to
+    // whatever is live in Groq's catalog right now (see resolveModelId).
+    // A pinned id rots — the old default, llama-3.1-8b-instant, was
+    // retired by Groq and every suggest call with it failed.
+    aiProvider: "",
     aiEnabled: "true",
     suggestionCount: "5",
     updatedAt: new Date().toISOString(),

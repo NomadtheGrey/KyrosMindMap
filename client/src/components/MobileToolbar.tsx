@@ -34,6 +34,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { HelpOverlay, useHelpOverlay } from "./HelpOverlay";
+import { BranchStylePopover } from "./BranchStylePopover";
 import {
   DropdownMenuSub,
   DropdownMenuSubTrigger,
@@ -78,7 +79,7 @@ export function MobileToolbar({ mindmapTitle, mindmapDescription }: MobileToolba
   
   const aiMutation = useMutation({
     mutationFn: async (nodeData: { nodeId: string; nodeText: string }) => {
-      const provider = (settings?.aiProvider || "groq-llama-70b") as AiProvider;
+      const provider = settings?.aiProvider || undefined;
       const suggestionCount = parseInt(settings?.suggestionCount || "5", 10);
 
       const connectedNodes = connections
@@ -260,7 +261,7 @@ export function MobileToolbar({ mindmapTitle, mindmapDescription }: MobileToolba
         
         <Button
           size="icon"
-          variant="ghost"
+          variant="default"
           onClick={handleAiSuggest}
           disabled={!selectedNodeId || aiMutation.isPending}
           className="h-11 w-11"
@@ -269,9 +270,19 @@ export function MobileToolbar({ mindmapTitle, mindmapDescription }: MobileToolba
           {aiMutation.isPending ? (
             <Loader2 className="h-5 w-5 animate-spin" />
           ) : (
-            <Sparkles className="h-5 w-5" />
+            <Sparkles className="h-5 w-5 animate-twinkle motion-reduce:animate-none" />
           )}
         </Button>
+
+        <BranchStylePopover
+          node={selectedNode}
+          onUpdateNodeText={(text, skipHistory) =>
+            selectedNode && updateNode(selectedNode.id, { text }, skipHistory)
+          }
+          onBranch={handleAiSuggest}
+          branchPending={aiMutation.isPending}
+          triggerClassName="h-11 w-11"
+        />
         
         <Button
           size="icon"

@@ -65,7 +65,7 @@ const helpSections = [
   {
     icon: Sparkles,
     title: "AI Suggestions",
-    description: "1) Select a node, 2) Click the sparkle icon in the toolbar (or the magic wand on mobile). AI will generate related ideas as new connected nodes.",
+    description: "1) Select a node, 2) Click the sparkle icon in the toolbar (or the magic wand on mobile). AI will generate related ideas as new connected nodes. Style the branches with the dials next to the sparkle — Unhinged level, Purpose, Voice and more — or just type the criteria into the node itself, like \"Kinds of water, Unhinged: 9, Voice: Poet\". The dials read whatever you type, and typing updates the dials.",
   },
 ];
 

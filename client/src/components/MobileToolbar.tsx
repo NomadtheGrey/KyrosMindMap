@@ -34,6 +34,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { HelpOverlay, useHelpOverlay } from "./HelpOverlay";
+import { BranchStylePopover } from "./BranchStylePopover";
 import {
   DropdownMenuSub,
   DropdownMenuSubTrigger,
@@ -272,6 +273,16 @@ export function MobileToolbar({ mindmapTitle, mindmapDescription }: MobileToolba
             <Sparkles className="h-5 w-5" />
           )}
         </Button>
+
+        <BranchStylePopover
+          node={selectedNode}
+          onUpdateNodeText={(text, skipHistory) =>
+            selectedNode && updateNode(selectedNode.id, { text }, skipHistory)
+          }
+          onBranch={handleAiSuggest}
+          branchPending={aiMutation.isPending}
+          triggerClassName="h-11 w-11"
+        />
         
         <Button
           size="icon"

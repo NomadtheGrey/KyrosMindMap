@@ -40,6 +40,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { AiSuggestResponse, UserSettings } from "@shared/schema";
 import { HelpOverlay, useHelpOverlay } from "./HelpOverlay";
+import { BranchStylePopover } from "./BranchStylePopover";
 import { useLocation } from "wouter";
 
 interface ToolbarProps {
@@ -309,6 +310,15 @@ export function Toolbar({ mindmapTitle, mindmapDescription }: ToolbarProps = {})
           </TooltipTrigger>
           <TooltipContent>AI Suggest Ideas</TooltipContent>
         </Tooltip>
+
+        <BranchStylePopover
+          node={selectedNode}
+          onUpdateNodeText={(text, skipHistory) =>
+            selectedNode && updateNode(selectedNode.id, { text }, skipHistory)
+          }
+          onBranch={handleAiSuggest}
+          branchPending={aiMutation.isPending}
+        />
       </div>
       
       <div className="w-px h-6 bg-border mx-1" />

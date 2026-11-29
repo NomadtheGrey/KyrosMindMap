@@ -83,7 +83,7 @@ export function Toolbar({ mindmapTitle, mindmapDescription }: ToolbarProps = {})
   
   const aiMutation = useMutation({
     mutationFn: async (nodeData: { nodeId: string; nodeText: string }) => {
-      const provider = (settings?.aiProvider || "groq-llama-70b") as AiProvider;
+      const provider = settings?.aiProvider || undefined;
       const suggestionCount = parseInt(settings?.suggestionCount || "5", 10);
 
       const connectedNodes = connections

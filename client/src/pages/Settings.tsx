@@ -71,8 +71,13 @@ export default function Settings() {
   }
 
   const models = modelsData?.models || [];
-  const defaultModelId = modelsData?.defaultModelId || "llama-3.1-8b-instant";
-  const currentModel = settings?.aiProvider || defaultModelId;
+  const defaultModelId = modelsData?.defaultModelId || models[0]?.id || "";
+  // Show the stored model only if it still exists in the live list;
+  // a retired id (like the old llama default) displays the live
+  // default instead of a blank picker.
+  const currentModel = models.some((m) => m.id === settings?.aiProvider)
+    ? settings!.aiProvider
+    : defaultModelId;
 
   return (
     <div className="min-h-screen bg-background" data-testid="page-settings">
